@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chess JS - Modular Version</title>
+    <!-- Tailwind CSS for modern UI layout -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* CSS: Styling and Theming */
+        :root {
+            --light-square: #eeeed2;
+            --dark-square: #769656;
+            --highlight: #bbc03f;
+            --possible-move: rgba(0, 0, 0, 0.1);
+        }
+
+        .chess-board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            width: min(90vw, 600px);
+            height: min(90vw, 600px);
+            border: 4px solid #333;
+            user-select: none;
+        }
+
+        .square {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: clamp(24px, 7vw, 48px);
+            cursor: pointer;
+            position: relative;
+        }
+
+        .square.light { background-color: var(--light-square); }
+        .square.dark { background-color: var(--dark-square); }
+        .square.selected { background-color: var(--highlight) !important; }
+
+        .possible-move::after {
+            content: '';
+            width: 25%;
+            height: 25%;
+            background: var(--possible-move);
+            border-radius: 50%;
+            position: absolute;
+        }
+
+        .piece {
+            z-index: 10;
+            transition: transform 0.15s ease-in-out;
+        }
+
+        .piece:hover {
+            transform: scale(1.1);
+        }
+
+        #history-list span {
+            display: inline-block;
+            background: #e5e7eb;
+            padding: 2px 6px;
+            border-radius: 4px;
+            margin: 2px;
+            font-size: 0.75rem;
+        }
+    </style>
+</head>
+<body class="bg-stone-100 flex flex-col items-center py-8 min-h-screen">
+
+    <!-- HTML: Application Structure -->
+    <div class="w-full max-w-[600px] mb-4 flex justify-between items-center bg-white p-4 rounded-lg shadow-md">
+        <div>
+            <h1 class="text-2xl font-bold text-stone-800">Chess JS</h1>
+            <p id="turn-indicator" class="text-sm font-semibold text-stone-600">White's Turn</p>
+        </div>
+        <button onclick="resetGame()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded shadow-md font-bold transition-all">
+            Reset Game
+        </button>
+    </div>
+
+    <div id="board" class="chess-board shadow-2xl rounded-sm overflow-hidden"></div>
+
+    <div class="w-full max-w-[600px] mt-4 p-4 bg-white rounded-lg shadow-md">
+        <h3 class="text-xs uppercase tracking-wider font-bold text-stone-400 mb-2">Move History</h3>
+        <div id="history-list" class="flex flex-wrap max-h-24 overflow-y-auto"></div>
+    </div>
+
+    <!-- JAVASCRIPT: Logic and Interaction -->
+    <script>
+        const boardElement = document.getElementById('board');
+        const turnIndicator = document.getElementById('turn-indicator');
+        const historyList = document.getElementById('history-list');
+
+        const PIECE_SYMBOLS = {
+            wP: '♙', wR: '♖', wN: '♘', wB: '♗', wQ: '♕', wK: '♔',
+            bP: '♟', bR: '♜', bN: '♞', bB: '♝', bQ: '♛', bK: '♚'
+        };
+
+        let gameState = {
+            board: [],
+            selected: null,
+            turn: 'w',
+            moves: []
+        };
+
+        function initGame() {
+            gameState.board = [
+                ['bR', 'bN', 'bB', 'bQ', 'bK', 'bB', 'bN', 'bR'],
+                ['bP', 'bP', 'bP', 'bP', 'bP', 'bP', 'bP', 'bP'],
+                Array(8).fill(null),
+                Array(8).fill(null),
+                Array(8).fill(null),
+                Array(8).fill(null),
+                ['wP', 'wP', 'wP', 'wP', 'wP', 'wP', 'wP', 'wP'],
+                ['wR', 'wN', 'wB', 'wQ', 'wK', 'wB', 'wN', 'wR']
+            ];
+            render();
+        }
+
+        function render() {
+            boardElement.innerHTML = '';
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const square = document.createElement('div');
+                    square.className = `square ${(r + c) % 2 === 0 ? 'light' : 'dark'}`;
+                    
+                    const piece = gameState.board[r][c];
+                    if (piece) {
+                        const div = document.createElement('div');
+                        div.className = 'piece';
+                        div.textContent = PIECE_SYMBOLS[piece];
+                        square.appendChild(div);
+                    }
+
+                    if (gameState.selected && gameState.selected.r === r && gameState.selected.c === c) {
+                        square.classList.add('selected');
+                    }
+
+                    if (gameState.moves.some(m => m.r === r && m.c === c)) {
+                        square.classList.add('possible-move');
+                    }
+
+                    square.onclick = () => handleInput(r, c);
+                    boardElement.appendChild(square);
+                }
+            }
+        }
+
+        function handleInput(r, c) {
+            const piece = gameState.board[r][c];
+            
+            // Check if clicking a move target
+            const targetMove = gameState.moves.find(m => m.r === r && m.c === c);
+            if (gameState.selected && targetMove) {
+                executeMove(gameState.selected.r, gameState.selected.c, r, c);
+                return;
+            }
+
+            // Selection Logic
+            if (piece && piece.startsWith(gameState.turn)) {
+                gameState.selected = { r, c };
+                gameState.moves = getPossibleMoves(r, c);
+            } else {
+                gameState.selected = null;
+                gameState.moves = [];
+            }
+            render();
+        }
+
+        function getPossibleMoves(r, c) {
+            const piece = gameState.board[r][c];
+            const type = piece[1];
+            const color = piece[0];
+            const moves = [];
+
+            const dirs = {
+                'R': [[0,1], [0,-1], [1,0], [-1,0]],
+                'B': [[1,1], [1,-1], [-1,1], [-1,-1]],
+                'Q': [[0,1], [0,-1], [1,0], [-1,0], [1,1], [1,-1], [-1,1], [-1,-1]],
+                'N': [[2,1], [2,-1], [-2,1], [-2,-1], [1,2], [1,-2], [-1,2], [-1,-2]],
+                'K': [[0,1], [0,-1], [1,0], [-1,0], [1,1], [1,-1], [-1,1], [-1,-1]]
+            };
+
+            if (type === 'P') {
+                const forward = color === 'w' ? -1 : 1;
+                if (!gameState.board[r + forward]?.[c]) {
+                    moves.push({r: r+forward, c});
+                    if (((color === 'w' && r === 6) || (color === 'b' && r === 1)) && !gameState.board[r + 2*forward][c]) {
+                        moves.push({r: r + 2*forward, c});
+                    }
+                }
+                // Captures
+                [1, -1].forEach(dc => {
+                    const target = gameState.board[r + forward]?.[c + dc];
+                    if (target && !target.startsWith(color)) moves.push({r: r + forward, c: c + dc});
+                });
+            } else if (['R', 'B', 'Q'].includes(type)) {
+                dirs[type].forEach(([dr, dc]) => {
+                    for (let i = 1; i < 8; i++) {
+                        const nr = r + dr*i, nc = c + dc*i;
+                        if (nr < 0 || nr > 7 || nc < 0 || nc > 7) break;
+                        const target = gameState.board[nr][nc];
+                        if (!target) moves.push({r: nr, c: nc});
+                        else {
+                            if (!target.startsWith(color)) moves.push({r: nr, c: nc});
+                            break;
+                        }
+                    }
+                });
+            } else { // Knight and King
+                dirs[type].forEach(([dr, dc]) => {
+                    const nr = r + dr, nc = c + dc;
+                    if (nr >= 0 && nr <= 7 && nc >= 0 && nc <= 7) {
+                        const target = gameState.board[nr][nc];
+                        if (!target || !target.startsWith(color)) moves.push({r: nr, c: nc});
+                    }
+                });
+            }
+            return moves;
+        }
+
+        function executeMove(fR, fC, tR, tC) {
+            const piece = gameState.board[fR][fC];
+            
+            // Logic: Update Board
+            gameState.board[tR][tC] = (piece[1] === 'P' && (tR === 0 || tR === 7)) ? piece[0] + 'Q' : piece;
+            gameState.board[fR][fC] = null;
+
+            // UI: Log Move
+            const moveSpan = document.createElement('span');
+            moveSpan.textContent = `${String.fromCharCode(97+fC)}${8-fR}→${String.fromCharCode(97+tC)}${8-tR}`;
+            historyList.appendChild(moveSpan);
+
+            // Cycle Turn
+            gameState.turn = gameState.turn === 'w' ? 'b' : 'w';
+            turnIndicator.textContent = `${gameState.turn === 'w' ? 'White' : 'Black'}'s Turn`;
+            
+            gameState.selected = null;
+            gameState.moves = [];
+            render();
+            checkVictory();
+        }
+
+        function checkVictory() {
+            const flat = gameState.board.flat();
+            if (!flat.includes('wK')) endGame('Black');
+            else if (!flat.includes('bK')) endGame('White');
+        }
+
+        function endGame(winner) {
+            setTimeout(() => {
+                alert(`Game Over! ${winner} has won.`);
+                resetGame();
+            }, 50);
+        }
+
+        function resetGame() {
+            gameState.turn = 'w';
+            turnIndicator.textContent = "White's Turn";
+            historyList.innerHTML = '';
+            gameState.selected = null;
+            gameState.moves = [];
+            initGame();
+        }
+
+        window.onload = initGame;
+    </script>
+</body>
+</html>
